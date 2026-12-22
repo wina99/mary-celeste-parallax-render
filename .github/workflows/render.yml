@@ -1,0 +1,53 @@
+name: Render Mary Celeste parallax video
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg, Pillow, numpy, fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-pil python3-numpy fonts-dejavu-core
+
+      - name: Unpack assets and audio
+        run: |
+          cat assets-audio.tgz.b64.part-* | base64 -d | tar -xzf -
+          ls -lh assets audio
+
+      - name: Render video
+        run: |
+          python3 render.py \
+            --out mary-celeste-parallax-720x1280.mp4 \
+            --cover cover-mary-celeste.jpg
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=codec_type,width,height,r_frame_rate \
+            mary-celeste-parallax-720x1280.mp4
+
+      - name: Make light version (<6 MB target)
+        run: |
+          ffmpeg -y -v error -i mary-celeste-parallax-720x1280.mp4 \
+            -c:v libx264 -pix_fmt yuv420p -b:v 500k -maxrate 600k -bufsize 1200k \
+            -preset medium -c:a aac -b:a 80k mary-celeste-parallax-720x1280-ringan.mp4
+          ls -lh *.mp4 cover-mary-celeste.jpg
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="video-${{ github.run_id }}"
+          gh release create "$TAG" \
+            mary-celeste-parallax-720x1280.mp4 \
+            mary-celeste-parallax-720x1280-ringan.mp4 \
+            cover-mary-celeste.jpg \
+            --title "Mary Celeste parallax $TAG" \
+            --notes "720x1280 30fps parallax cinematic, VO + subtitle Indonesia 30px."
